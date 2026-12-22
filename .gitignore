@@ -1,0 +1,21 @@
+# .NET build artifacts
+bin/
+obj/
+dist/
+TestResults/
+*.pdb
+
+# IDE & editor
+.vs/
+*.user
+*.suo
+*.cache
+
+# Runtime config / secrets / temp
+config.json
+*.tmp
+*.log
+
+# OS files
+.DS_Store
+Thumbs.db

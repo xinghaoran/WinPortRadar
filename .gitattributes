@@ -1,0 +1,2 @@
+# Preserve exact GBK (CP936) encoding and CRLF line endings for Windows batch files
+*.bat -text

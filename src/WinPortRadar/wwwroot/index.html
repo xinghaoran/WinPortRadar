@@ -1,0 +1,344 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>WinPortRadar — 服务器端口与实时流量监测</title>
+  <link rel="stylesheet" href="/app.css" />
+</head>
+<body>
+  <!-- 登录视图 -->
+  <div id="view-login" class="auth-screen hidden">
+    <div class="auth-card">
+      <div class="auth-brand">
+        <div class="brand-logo">
+          <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="9"></circle>
+            <path d="M12 12l5-5"></path>
+            <circle cx="12" cy="12" r="3"></circle>
+          </svg>
+        </div>
+        <div>
+          <h1>WinPortRadar</h1>
+          <p class="muted">Windows Server 端口占用、服务归属与实时流量监测</p>
+        </div>
+      </div>
+
+      <div class="server-chip">
+        <span class="dot dot-online"></span>
+        <span>目标服务器：<strong id="login-hostname">—</strong></span>
+        <span class="chip-right" id="login-version">v1.0.0</span>
+      </div>
+
+      <form id="login-form" autocomplete="on">
+        <div class="field">
+          <label for="login-username">用户名</label>
+          <input id="login-username" name="username" type="text" placeholder="admin" value="admin" required autocomplete="username" />
+        </div>
+        <div class="field">
+          <label for="login-password">密码</label>
+          <input id="login-password" name="password" type="password" placeholder="请输入密码" required autocomplete="current-password" />
+        </div>
+        <div id="login-error" class="form-error hidden"></div>
+        <button id="login-submit" type="submit" class="btn btn-primary btn-block">登录监控台</button>
+      </form>
+
+      <div id="login-default-hint" class="auth-hint hidden">
+        首次部署默认账号与密码均为 <code>admin</code>，登录后将强制要求重置为安全密码。
+      </div>
+    </div>
+  </div>
+
+  <!-- 首次登录强制修改密码视图 -->
+  <div id="view-reset" class="auth-screen hidden">
+    <div class="auth-card">
+      <div class="auth-brand">
+        <div class="brand-logo warn-logo">
+          <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="11" width="18" height="11" rx="2"></rect>
+            <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+          </svg>
+        </div>
+        <div>
+          <h1>首次登录：请重置密码</h1>
+          <p class="muted">检测到当前仍为默认弱密码，完成重置后方可进入监控台</p>
+        </div>
+      </div>
+
+      <div class="callout callout-warn">
+        为保护局域网内的服务器运维面板安全，新密码长度需 <strong>不少于 6 位</strong>，且不能继续使用 <code>admin</code>。
+      </div>
+
+      <form id="reset-form">
+        <div class="field">
+          <label for="reset-username">管理员用户名（可保留默认）</label>
+          <input id="reset-username" type="text" minlength="2" maxlength="32" required />
+        </div>
+        <div class="field">
+          <label for="reset-current">当前密码</label>
+          <input id="reset-current" type="password" placeholder="默认 admin" required autocomplete="current-password" />
+        </div>
+        <div class="field">
+          <label for="reset-new">新密码</label>
+          <input id="reset-new" type="password" placeholder="至少 6 位，非 admin" minlength="6" required autocomplete="new-password" />
+        </div>
+        <div class="field">
+          <label for="reset-confirm">确认新密码</label>
+          <input id="reset-confirm" type="password" placeholder="再次输入新密码" minlength="6" required autocomplete="new-password" />
+        </div>
+        <div id="reset-error" class="form-error hidden"></div>
+        <div class="btn-row">
+          <button type="button" id="reset-logout" class="btn btn-ghost">退出登录</button>
+          <button type="submit" id="reset-submit" class="btn btn-primary">保存并进入监控台</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 主监控台视图 -->
+  <div id="view-dashboard" class="app-shell hidden">
+    <header class="topbar">
+      <div class="topbar-left">
+        <div class="brand-logo sm">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="9"></circle>
+            <path d="M12 12l5-5"></path>
+            <circle cx="12" cy="12" r="2.5"></circle>
+          </svg>
+        </div>
+        <div>
+          <div class="topbar-title-row">
+            <span class="app-title">WinPortRadar</span>
+            <span id="hdr-hostname" class="badge badge-neutral">—</span>
+            <span id="hdr-runmode" class="badge badge-neutral">控制台</span>
+            <span id="hdr-etw" class="badge badge-neutral" title="">ETW 检测中</span>
+          </div>
+          <div class="topbar-sub">
+            <span id="hdr-conn-state" class="live-dot">实时连接中</span>
+            <span class="sep">·</span>
+            <span>持续监测：<strong id="hdr-uptime">0s</strong></span>
+            <span class="sep">·</span>
+            <span>更新：<strong id="hdr-updated">—</strong></span>
+          </div>
+        </div>
+      </div>
+
+      <div class="topbar-right">
+        <span class="user-badge" id="hdr-user">admin</span>
+        <button id="btn-change-pwd" class="btn btn-ghost btn-sm" title="修改密码">修改密码</button>
+        <button id="btn-theme" class="btn btn-ghost btn-sm" title="切换亮色/暗色主题">主题</button>
+        <button id="btn-logout" class="btn btn-ghost btn-sm">退出</button>
+      </div>
+    </header>
+
+    <div id="etw-warning-banner" class="banner banner-warn hidden"></div>
+
+    <main class="main-content">
+      <!-- KPI 卡片 -->
+      <section class="kpi-grid">
+        <div class="kpi-card">
+          <div class="kpi-label">占用端口总数</div>
+          <div class="kpi-value" id="kpi-total-ports">0</div>
+          <div class="kpi-meta" id="kpi-proto-split">TCP 0 · UDP 0</div>
+        </div>
+        <div class="kpi-card kpi-active">
+          <div class="kpi-label">实时有流量端口</div>
+          <div class="kpi-value" id="kpi-active-ports">0</div>
+          <div class="kpi-meta">近 3 秒有字节通过</div>
+        </div>
+        <div class="kpi-card kpi-recent">
+          <div class="kpi-label">近期有流量端口</div>
+          <div class="kpi-value" id="kpi-recent-ports">0</div>
+          <div class="kpi-meta" id="kpi-recent-meta">近 5 分钟内活跃</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">暂无流量端口</div>
+          <div class="kpi-value" id="kpi-idle-ports">0</div>
+          <div class="kpi-meta">可重点核查是否闲置</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">活跃 TCP 连接数</div>
+          <div class="kpi-value" id="kpi-total-conns">0</div>
+          <div class="kpi-meta">ESTABLISHED 状态</div>
+        </div>
+        <div class="kpi-card kpi-rate">
+          <div class="kpi-label">端口实时总吞吐</div>
+          <div class="kpi-value rate-stack">
+            <span class="rx">↓ <span id="kpi-rx-bps">0 B/s</span></span>
+            <span class="tx">↑ <span id="kpi-tx-bps">0 B/s</span></span>
+          </div>
+          <div class="kpi-meta">ETW 内核汇总速率</div>
+        </div>
+      </section>
+
+      <!-- 工具栏 -->
+      <section class="toolbar">
+        <div class="search-wrap">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" class="search-icon">
+            <circle cx="11" cy="11" r="8"></circle>
+            <path d="M21 21l-4.3-4.3"></path>
+          </svg>
+          <input id="search-input" type="search" placeholder="搜索端口、程序名、Windows 服务、命令行、IIS 绑定、PID..." />
+        </div>
+
+        <div class="toolbar-actions">
+          <select id="sort-select" class="select-sm" title="排序方式">
+            <option value="rate_desc">按实时流量降序</option>
+            <option value="port_asc">按端口号升序</option>
+            <option value="port_desc">按端口号降序</option>
+            <option value="total_desc">按累计流量降序</option>
+            <option value="conns_desc">按连接数降序</option>
+            <option value="idle_desc">按静默时长降序</option>
+          </select>
+
+          <div class="segmented">
+            <button id="view-flat" class="seg-btn active" type="button">端口平铺</button>
+            <button id="view-group" class="seg-btn" type="button">按服务分组</button>
+          </div>
+
+          <button id="btn-pause" class="btn btn-outline btn-sm" type="button">暂停刷新</button>
+          <button id="btn-export-csv" class="btn btn-outline btn-sm" type="button">导出 CSV</button>
+          <button id="btn-export-json" class="btn btn-outline btn-sm" type="button">导出 JSON</button>
+        </div>
+      </section>
+
+      <!-- 快捷筛选 -->
+      <section class="filter-bar">
+        <button class="chip active" data-filter="all">全部 <span class="chip-count" id="cnt-all">0</span></button>
+        <button class="chip" data-filter="active"><span class="dot dot-active"></span> 实时有流量 <span class="chip-count" id="cnt-active">0</span></button>
+        <button class="chip" data-filter="recent"><span class="dot dot-recent"></span> 近期有流量 <span class="chip-count" id="cnt-recent">0</span></button>
+        <button class="chip" data-filter="idle"><span class="dot dot-idle"></span> 暂无流量 <span class="chip-count" id="cnt-idle">0</span></button>
+        <button class="chip" data-filter="external">仅对外监听</button>
+        <button class="chip" data-filter="tcp">TCP</button>
+        <button class="chip" data-filter="udp">UDP</button>
+        <button class="chip" data-filter="service">Windows 服务</button>
+      </section>
+
+      <!-- 表格 -->
+      <section class="table-card">
+        <div class="table-scroll">
+          <table class="port-table">
+            <thead>
+              <tr>
+                <th style="width: 118px;">端口 / 协议</th>
+                <th style="width: 150px;">监听地址 / 暴露范围</th>
+                <th>程序 / Windows 服务 / 业务摘要</th>
+                <th style="width: 72px;">PID</th>
+                <th style="width: 245px;">实时流量状态 &amp; 速率 (60s)</th>
+                <th style="width: 120px;">最近活跃 / 静默</th>
+                <th style="width: 74px;">连接数</th>
+                <th style="width: 132px;">累计流量</th>
+              </tr>
+            </thead>
+            <tbody id="port-tbody">
+              <tr><td colspan="8" class="empty-cell">正在读取服务器端口状态...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- 端口详情抽屉 -->
+  <div id="drawer-backdrop" class="drawer-backdrop hidden"></div>
+  <aside id="detail-drawer" class="drawer hidden" aria-label="端口详情">
+    <div class="drawer-header">
+      <div>
+        <div class="drawer-title-row">
+          <span id="d-proto" class="proto-badge">TCP</span>
+          <h2 id="d-port">:0</h2>
+          <span id="d-status-badge" class="status-pill">—</span>
+        </div>
+        <div id="d-subtitle" class="muted small">—</div>
+      </div>
+      <div class="drawer-head-actions">
+        <button id="btn-copy-summary" class="btn btn-outline btn-sm">复制排查摘要</button>
+        <button id="btn-close-drawer" class="btn btn-ghost btn-sm" title="关闭">✕</button>
+      </div>
+    </div>
+
+    <div class="drawer-body">
+      <div class="detail-section">
+        <h3>60 秒实时吞吐曲线（↓ 入站 / ↑ 出站）</h3>
+        <div class="chart-wrap">
+          <canvas id="detail-chart" width="520" height="160"></canvas>
+          <div class="chart-legend">
+            <span><i class="legend-swatch rx-bg"></i> 入站 RX: <strong id="d-rx-bps">0 B/s</strong></span>
+            <span><i class="legend-swatch tx-bg"></i> 出站 TX: <strong id="d-tx-bps">0 B/s</strong></span>
+            <span>峰值: <strong id="d-peak-bps">0 B/s</strong></span>
+          </div>
+        </div>
+      </div>
+
+      <div class="detail-section">
+        <h3>进程与服务归属详情</h3>
+        <dl class="kv-grid" id="d-kv-grid"></dl>
+      </div>
+
+      <div class="detail-section" id="d-services-section">
+        <h3>关联 Windows 服务</h3>
+        <div id="d-services-list" class="tag-stack"></div>
+      </div>
+
+      <div class="detail-section" id="d-http-section">
+        <h3>HTTP.sys / IIS URL 绑定</h3>
+        <div id="d-http-list" class="code-list"></div>
+      </div>
+
+      <div class="detail-section">
+        <h3>当前通信对端与连接明细 (<span id="d-conn-count">0</span>)</h3>
+        <div class="table-scroll compact">
+          <table class="mini-table">
+            <thead>
+              <tr>
+                <th>远端地址:端口</th>
+                <th>状态</th>
+                <th>↓/↑ 速率</th>
+                <th>累计收发</th>
+              </tr>
+            </thead>
+            <tbody id="d-conn-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- 修改密码弹窗 -->
+  <div id="pwd-modal-backdrop" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3>修改登录密码</h3>
+        <button id="btn-close-pwd-modal" class="btn btn-ghost btn-sm">✕</button>
+      </div>
+      <form id="pwd-modal-form">
+        <div class="field">
+          <label for="mp-username">管理员用户名</label>
+          <input id="mp-username" type="text" minlength="2" maxlength="32" required />
+        </div>
+        <div class="field">
+          <label for="mp-current">当前密码</label>
+          <input id="mp-current" type="password" required />
+        </div>
+        <div class="field">
+          <label for="mp-new">新密码（不少于 6 位）</label>
+          <input id="mp-new" type="password" minlength="6" required />
+        </div>
+        <div class="field">
+          <label for="mp-confirm">确认新密码</label>
+          <input id="mp-confirm" type="password" minlength="6" required />
+        </div>
+        <div id="mp-error" class="form-error hidden"></div>
+        <div class="btn-row">
+          <button type="button" id="btn-cancel-pwd-modal" class="btn btn-ghost">取消</button>
+          <button type="submit" class="btn btn-primary">确认修改</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="/app.js"></script>
+</body>
+</html>
